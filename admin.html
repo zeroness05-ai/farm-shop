@@ -377,6 +377,7 @@ input:focus,select:focus,textarea:focus{outline:none; border-color:var(--green)}
     $("#viewLogin").hidden = true; $("#viewNotAdmin").hidden = true; $("#viewApp").hidden = false;
     $("#logoutBtn").hidden = false;
     $("#whoami").textContent = (state.session.user.email || "") + " · 관리자";
+    if (!state.editingId && !$$("#optRows [data-orow]").length) resetForm();
   }
   function showTab(name){
     state.tab = name;
@@ -384,6 +385,9 @@ input:focus,select:focus,textarea:focus{outline:none; border-color:var(--green)}
     $("#panelList").hidden = name !== "list";
     $("#panelForm").hidden = name !== "form";
     $("#panelOrders").hidden = name !== "orders";
+    if (name === "form") {
+      if (state.editingId) {} else if (!$$("#optRows [data-orow]").length) resetForm();
+    }
     if (name === "orders") loadOrders();
     window.scrollTo(0, 0);
   }
