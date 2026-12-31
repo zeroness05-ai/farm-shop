@@ -443,7 +443,16 @@ function farmBoot(){
   let cart = [];
   try { cart = JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); } catch(e) { cart = []; }
   if (!Array.isArray(cart)) cart = [];
-  cart = cart.filter(c => c && byId[c.id] && byId[c.id].options[c.opt] && c.qty >= 1 && c.qty <= 99);
+  /* 장바구니는 옵션 "이름(label)" 기준으로 복원 — 품절된 옵션은 빠지고, 남은 옵션 번호가 밀려도 다른 옵션으로 바뀌지 않음 */
+  cart = cart.filter(c => c && byId[c.id] && c.qty >= 1 && c.qty <= 99).map(c => {
+    const p = byId[c.id];
+    if (c.label) {
+      const exact = p.options.findIndex(o => o.label === c.label);
+      if (exact >= 0) { c.opt = exact; return c; }
+      return null;
+    }
+    return p.options[c.opt] ? c : null;
+  }).filter(Boolean);
 
   function saveCart(){
     try { localStorage.setItem(STORE_KEY, JSON.stringify(cart)); } catch(e) {}
@@ -594,9 +603,10 @@ function farmBoot(){
   function addToCart(pId, opt, qty){
     const p = byId[pId];
     if (!p || !p.options[opt]) return false;
-    const found = cart.find(c => c.id === pId && c.opt === opt);
-    if (found) { found.qty = Math.min(99, found.qty + qty); }
-    else { cart.push({ id: pId, opt: opt, qty: qty }); }
+    const label = p.options[opt].label;
+    const found = cart.find(c => c.id === pId && (c.label ? c.label === label : c.opt === opt));
+    if (found) { found.qty = Math.min(99, found.qty + qty); found.opt = opt; found.label = label; }
+    else { cart.push({ id: pId, opt: opt, qty: qty, label: label }); }
     saveCart();
     updateCartUI();
     toast(p.name + " " + qty + "개를 장바구니에 담았어요");
@@ -655,7 +665,7 @@ function farmBoot(){
   const soList = $("#soldoutList");
   CATALOG.soldOut.forEach(s => {
     const li = document.createElement("li");
-    li.innerHTML = '<span class="so-emoji" aria-hidden="true">' + s.emoji + '</span><span>' + s.name + '</span><span class="so-badge">품절</span>';
+    li.innerHTML = '<span class="so-emoji" aria-hidden="true">' + esc(s.emoji) + '</span><span>' + esc(s.name) + '</span><span class="so-badge">품절</span>';
     soList.appendChild(li);
   });
   $("#soldoutCount").textContent = String(CATALOG.soldOut.length);
@@ -875,7 +885,7 @@ function farmBoot(){
     ].map(r => '<tr><th>' + r[0] + '</th><td>' + esc(r[1]) + '</td></tr>').join("");
 
     let links = "";
-    if (d.cp) links += '<a class="ext-btn cp" href="' + esc(d.cp) + '" target="_blank" rel="noopener noreferrer">📦 쿠팡 판매 페이지에서 보기 ↗</a>';
+    if (d.cp && /^https:\/\//i.test(d.cp)) links += '<a class="ext-btn cp" href="' + esc(d.cp) + '" target="_blank" rel="noopener noreferrer">📦 쿠팡 판매 페이지에서 보기 ↗</a>';
     if (!links) {
       links = '<p class="d-notice" style="margin:0">외부 판매 페이지 링크는 아직 없어요. 주문 문구로 가격·구성을 문의해 주세요.</p>';
     }
@@ -1066,7 +1076,7 @@ function farmBoot(){
       else if (k === "과세") d.tax = v;
       else if (k === "CS") d.cs = v;
       else if (k === "안내") d.notice = v;
-      else if (k === "쿠팡" || k === "판매링크" || k === "판매 페이지") d.cp = v;
+      else if (k === "쿠팡" || k === "판매링크" || k === "판매 페이지") d.cp = /^https:\/\//i.test(v) ? v : "";
       else if (k === "판매가 범위") { /* 옵션별 판매가로 표시하므로 생략 */ }
       else extra.push(seg);
     });
@@ -1140,6 +1150,15 @@ function farmBoot(){
         if (!Array.isArray(rows) || !rows.length) return false;
         var mapped = rowsToCatalog(rows);
         if (!mapped.products.length && !mapped.soldOut.length) return false;
+        /* 정적 카탈로그와 같은 상품(공급처+상품명)이면 상세 사진·쿠팡 링크는 DB에 없으므로 정적 값에서 가져옴 */
+        try {
+          mapped.products.forEach(function(p){
+            var st = (CATALOG.products || []).filter(function(x){ return x.supplier === p.supplier && x.name === p.name; })[0];
+            if (!st) return;
+            if ((!p.photos || !p.photos.length) && st.photos && st.photos.length) p.photos = st.photos;
+            if (!p.detail.cp && st.detail && /^https:\/\//i.test(st.detail.cp || "")) p.detail.cp = st.detail.cp;
+          });
+        } catch(e) {}
         CATALOG.products = mapped.products;
         CATALOG.soldOut = mapped.soldOut;
         try { document.documentElement.setAttribute("data-catalog-source", "db"); } catch(e) {}
